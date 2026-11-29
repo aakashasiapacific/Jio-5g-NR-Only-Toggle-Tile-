@@ -1,0 +1,49 @@
+name: Build APK
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["README.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Build
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk NrToggle-${{ github.run_number }}.apk
+
+      # The latest APK of every build also goes to the "apk" branch, so it can be downloaded
+      # with plain git.
+      - name: Publish to the apk branch
+        run: |
+          mkdir -p /tmp/apk && cp NrToggle-${{ github.run_number }}.apk /tmp/apk/
+          cd /tmp/apk
+          git init -q && git checkout -q -b apk
+          git config user.name "ci" && git config user.email "ci@users.noreply.github.com"
+          git add . && git commit -qm "NR Toggle build ${{ github.run_number }} (${{ github.ref_name }})"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" apk
+
+      - uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/main'
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: NR Toggle build ${{ github.run_number }}
+          files: NrToggle-${{ github.run_number }}.apk
